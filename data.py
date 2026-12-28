@@ -1,5 +1,5 @@
 """
-Simulated Kenya county health data — calibrated to real MOH / World Bank ranges.
+Simulated county health indicators for interface testing.
 All figures are synthetic but epidemiologically plausible.
 """
 import pandas as pd
@@ -8,7 +8,7 @@ import numpy as np
 np.random.seed(42)
 
 COUNTIES = [
-    "Nairobi","Mombasa","Kisumu","Nakuru","Eldoret/Uasin Gishu",
+    "Nairobi","Mombasa","Kisumu","Nakuru","Uasin Gishu",
     "Kiambu","Machakos","Meru","Kilifi","Kakamega",
     "Bungoma","Kisii","Migori","Homa Bay","Siaya",
     "Nyamira","Bomet","Kericho","Nandi","Trans Nzoia",
@@ -16,10 +16,10 @@ COUNTIES = [
     "Mandera","Wajir","Garissa","Tana River","Lamu",
     "Taita Taveta","Kwale","Kajiado","Narok","Laikipia",
     "Nyeri","Kirinyaga","Murang'a","Nyandarua","Embu",
-    "Tharaka Nithi","Kitui","Makueni","Mwingi/Kitui","Vihiga",
-    "Baringo","Elgeyo Marakwet","Ol Kalou/Nyandarua",
+    "Tharaka Nithi","Kitui","Makueni","Busia","Vihiga",
+    "Baringo","Elgeyo Marakwet",
 ]
-COUNTIES = COUNTIES[:47]  # ensure exactly 47
+assert len(set(COUNTIES)) == len(COUNTIES) == 47
 
 DISEASES = ["Malaria", "Cholera", "TB", "HIV", "Dengue", "Measles"]
 YEARS = list(range(2015, 2025))
@@ -49,9 +49,6 @@ def county_data():
         "maternal_mortality": np.round(np.random.uniform(90, 620, 47), 0),
         "antenatal_coverage": np.round(np.random.uniform(48, 97, 47), 1),
         "immunisation_coverage": np.round(np.random.uniform(52, 96, 47), 1),
-        # lat/lon approximate county centroids (simplified)
-        "lat": np.random.uniform(-4.5, 4.5, 47),
-        "lon": np.random.uniform(34.0, 41.5, 47),
     })
     return df
 
@@ -89,3 +86,10 @@ def national_trends():
 COUNTY_DF = county_data()
 TS_DF     = timeseries_data()
 NAT_DF    = national_trends()
+
+def selected_counts(disease,year):
+    rows=TS_DF.loc[(TS_DF.disease==disease)&(TS_DF.year==year),['county','cases']].copy()
+    if len(rows)!=47 or set(rows.county)!=set(COUNTIES):
+        raise ValueError('Incomplete county data')
+    rows['boundary']=rows.county.replace({'Elgeyo Marakwet':'Keiyo-Marakwet','Tharaka Nithi':'Tharaka'})
+    return rows.sort_values(['cases','county'],ascending=[False,True])
