@@ -1,79 +1,70 @@
 import json
-from county_map import paths, map_html
 from pathlib import Path
-import plotly.express as px
 import streamlit as st
-from data import COUNTY_DF, TS_DF, NAT_DF, COUNTIES, DISEASES, YEARS, selected_counts
+import plotly.graph_objects as go
+from data import COUNTIES, DATA, LABELS, NOTES, SOURCES, ranking
+from county_map import paths, render, COLOURS
 from report import generate_report
+from rebuild import URL
 
-st.set_page_config(page_title="County analytics lab",layout="wide")
-st.caption("KENYA   /   ANALYTICS LAB")
-st.title("County health explorer")
-st.info("Synthetic data • All numbers are simulated. County names and boundaries provide geographic context only.")
-with st.sidebar:
-    st.subheader("Explore the simulation")
-    disease=st.selectbox("Disease",DISEASES)
-    year=st.selectbox("Year for map and report",YEARS[::-1])
-    counties=st.multiselect("Compare up to six counties",sorted(COUNTIES),default=COUNTIES[:4],max_selections=6)
-    st.caption("The map includes all counties. Trends span 2015–2024. Capacity indicators are a separate simulation without a time dimension.")
-    st.markdown("[Source code](https://github.com/Mwauramos/kenya-health-analytics)")
-rows=selected_counts(disease,year)
-st.subheader(f"{disease} · {year}")
-total=int(rows.cases.sum())
-previous=int(selected_counts(disease,year-1).cases.sum()) if year>min(YEARS) else None
-a,b,c=st.columns(3)
-a.metric("Simulated cases",f"{total:,}",border=True)
-b.metric("Change from prior year",f"{total-previous:+,}" if previous is not None else "N/A",border=True)
-c.metric("Counties represented",len(rows),border=True)
-area,trend,comparison,capacity,export=st.tabs(["Map & ranking","Trends","Compare","Capacity","Export"])
+st.set_page_config(page_title="Water & sanitation | Kenya",layout="wide")
 
 @st.cache_data
-def boundaries():
-    return paths(json.loads(Path(__file__).with_name('kenya-counties.geojson').read_text(encoding='utf8')))
+def shapes():
+    return paths(json.loads(Path(__file__).with_name("kenya-counties.geojson").read_text()))
 
-with area:
-    left,right=st.columns([3,2])
-    with left:
-        try:
-            drawing,key=map_html(boundaries(),rows).split("</svg>")
-            st.image(drawing+"</svg>",width=390)
-            st.html(key)
-        except (ValueError,KeyError,OSError):
-            st.warning("Map unavailable. Use the county table below.")
-    with right:
-        st.write("**Highest simulated counts**")
-        st.bar_chart(rows.head(10).set_index("county").cases,horizontal=True,sort="-cases",height=385)
-    st.caption("Counts are sensitive to population size. They do not measure individual risk.")
-    st.dataframe(rows[['county','cases']],hide_index=True,width="stretch")
-with trend:
-    st.subheader("All counties combined")
-    st.line_chart(NAT_DF.query("disease == @disease"),x="year",y="cases",x_label="Year")
-    if counties:
-        st.subheader("Selected counties")
-        st.line_chart(TS_DF.query("disease == @disease and county in @counties"),x="year",y="cases",color="county")
-    else:
-        st.info("Choose comparison counties in the sidebar.")
-with comparison:
-    st.subheader("County profiles")
-    st.caption("These independent synthetic profiles are fixed across years. Rates and time-series counts come from separate simulations.")
-    if counties:
-        profiles=COUNTY_DF.set_index('county')
-        st.dataframe(profiles.loc[counties].T,width="stretch")
-        features=["malaria_incidence","tb_incidence","hiv_prevalence","cholera_incidence","under5_mortality"]
-        relative=profiles[features]/profiles[features].max()
-        long=relative.loc[counties].reset_index().melt('county')
-        st.plotly_chart(px.line_polar(long,r='value',theta='variable',color='county',line_close=True,title="Share of each simulated maximum"),width="stretch")
-    else:
-        st.info("Choose comparison counties in the sidebar.")
-with capacity:
-    st.subheader("Simulated capacity across 47 counties")
-    fields=['beds_per_1000','doctors_per_1000','nurses_per_1000','health_facilities']
-    field=st.selectbox("Capacity measure",fields,format_func=lambda v:v.replace('_',' ').title())
-    ordered=COUNTY_DF.sort_values(field,ascending=False)
-    st.bar_chart(ordered.head(10),x='county',y=field,sort='-'+field)
-    st.dataframe(ordered[['county',*fields]],hide_index=True,width="stretch")
-with export:
-    st.write(f"Download all 47 simulated county counts for {disease} in {year}.")
-    prefix=f"simulated_{disease}_{year}"
-    st.download_button("Download PDF",generate_report(rows,disease,year),prefix+".pdf","application/pdf")
-    st.download_button("Download CSV",rows[['county','cases']].assign(year=year,disease=disease,source='synthetic').to_csv(index=False),prefix+".csv","text/csv")
+with st.sidebar:
+    st.caption("KENYA  /  COUNTY HEALTH EXPLORER")
+    st.header("Explore the survey")
+    key = st.selectbox("Indicator",list(LABELS),format_func=LABELS.get)
+    names = list(COUNTIES.index)
+    focus = st.selectbox("Focus county",names,index=names.index("Mombasa"))
+    table,page = SOURCES[key]
+    st.divider()
+    st.caption("SOURCE  /  KDHS 2022")
+    st.write(NOTES[key])
+    st.markdown(f"[Open table {table} ↗]({URL}#page={page})")
+    st.markdown("[Code & methodology ↗](https://github.com/Mwauramos/kenya-health-analytics)")
+    st.caption("Survey estimates for usual residents. The national figure comes directly from the survey.")
+st.caption("KENYA     /     47 COUNTIES     /     2022 DEMOGRAPHIC AND HEALTH SURVEY")
+st.title("Water & sanitation")
+st.write(f"**{LABELS[key]}** · {NOTES[key]}")
+v,n = DATA.loc[focus,key], DATA.loc["Kenya",key]
+gap = v-n
+for col,label,value in zip(st.columns(3),[focus,"Kenya","County minus Kenya"],[f"{v:.1f}%",f"{n:.1f}%",f"{gap:+.1f} pp"]):
+    col.metric(label,value,border=True)
+overview, compare, records = st.tabs(["Map","Compare","Exports"])
+with overview:
+    left,right = st.columns([1,1.15])
+    with left.container(border=True):
+        st.subheader("Across Kenya")
+        st.caption(f"{focus} is outlined in orange. Darker blue means a higher percentage.")
+        st.image(render(shapes(),COUNTIES[key],focus),width="stretch")
+        st.html('<div style="display:flex;justify-content:space-between;font-size:0.8rem">'+''.join(f'<span style="width:20%;text-align:center;border-top:9px solid {colour}">{i*20}–{i*20+20}%</span>' for i,colour in enumerate(COLOURS))+'</div>')
+    with right.container(border=True):
+        st.subheader(f"{focus} in context")
+        st.caption("Share of usual residents · five highest and five lowest estimates, plus the focus county when outside those groups.")
+        rows=ranking(key)
+        show=rows.loc[(rows.index<5)|(rows.index>=42)|(rows.county==focus)].iloc[::-1]
+        fig=go.Figure(go.Bar(y=show.county,x=show[key],orientation="h",
+            marker_color=["#EB8B35" if name==focus else "#288FB8" for name in show.county],
+            text=[f"{x:.1f}%" for x in show[key]],textposition="outside",cliponaxis=False,
+            hovertemplate="%{y} · %{x:.1f}%<extra></extra>"))
+        fig.add_vline(x=n,line_dash="dot",line_color="#8296aa")
+        fig.update_layout(height=389,margin=dict(l=0,r=15,t=8,b=0),xaxis=dict(range=[0,130],visible=False),yaxis=dict(automargin=True),bargap=.42)
+        st.plotly_chart(fig,theme="streamlit",config={"displayModeBar":False})
+        st.caption(f"Dotted line = Kenya ({n:.1f}%). Ties are ordered alphabetically.")
+    st.caption("pp = percentage points. Differences are descriptive. Sampling uncertainty is not shown.")
+with compare:
+    extra=st.multiselect("Add up to four counties",[x for x in names if x!=focus],default=["Nairobi" if focus!="Nairobi" else "Mombasa"],max_selections=4,key="peers-"+focus)
+    frame=DATA.loc[[focus,*extra,"Kenya"],list(LABELS)].rename(columns=LABELS).T
+    st.dataframe(frame.map(lambda x:f"{x:.1f}%"),width="stretch",height=363)
+    st.info("Basic drinking water describes the source and collection time. Sufficiency asks whether there was enough drinking water in the last month. They can differ even in the same county.")
+with records:
+    st.subheader(LABELS[key])
+    st.dataframe(rows.rename(columns={"county":"County",key:"Estimate (%)","persons":"Survey base","gap_pp":"Gap (pp)"}),hide_index=True,width="stretch")
+    st.caption("Survey base is the published number of persons, not the county population. The CSV includes all indicators and the national row.")
+    a,b=st.columns(2)
+    a.download_button("Download all estimates · CSV",DATA.to_csv().encode(),"kenya-kdhs-2022.csv","text/csv")
+    b.download_button(f"Download {focus} brief · PDF",generate_report(focus,key),f"{focus}-kdhs-2022.pdf","application/pdf")
+st.markdown(f"[KNBS & ICF · KDHS 2022, Table {table}]({URL}#page={page}) · [Boundaries © geoBoundaries](https://www.geoboundaries.org/) · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)")

@@ -20,15 +20,14 @@ def paths(geo):
         features[item['properties']['COUNTY']]=''.join(parts)
     return features
 
-def map_html(shapes,rows):
-    if set(shapes)!=set(rows.boundary) or len(rows)!=47:
-        raise ValueError("County boundaries did not match")
-    colours=['#d3f0eb','#8ad4cc','#3aa9a3','#157675','#09454f']
-    low,high=rows.cases.min(),rows.cases.max()
-    svg=['<svg xmlns="http://www.w3.org/2000/svg" width="390" height="440" viewBox="0 0 390 440" style="display:block;width:100%;max-height:390px;margin:auto" role="img" aria-label="Simulated county cases. Exact values follow in the table.">']
-    for r in rows.itertuples():
-        level=min(4,int(5*(r.cases-low)/max(high-low,1)))
-        svg.append(f'<path fill-rule="evenodd" stroke="#416566" stroke-width=".5" fill="{colours[level]}" d="{shapes[r.boundary]}"><title>{escape(r.county)} · {r.cases:,}</title></path>')
-    svg.append('</svg>')
-    key=''.join(f'<span style="display:inline-block;background:{c};width:26px;height:12px"></span>' for c in colours)
-    return ''.join(svg)+f'<div style="text-align:center">{low:,} &nbsp; {key} &nbsp; {high:,} cases</div>'
+COLOURS = ["#d7ecf8","#99d8ed","#44aed3","#187da9","#12466f"]
+
+def render(shapes, values, focus):
+    if set(shapes) != set(values.index) or len(shapes) != 47:
+        raise ValueError("County mismatch")
+    svg = ['<svg xmlns="http://www.w3.org/2000/svg" width="400" height="408" viewBox="0 0 350 410" role="img" aria-label="County estimates in percent">']
+    for name in sorted(shapes,key=lambda n:n==focus):
+        colour = COLOURS[min(4,int(values[name]//20))]
+        edge, width = ("#ff9e46",3) if name==focus else ("#5c87a3",.7)
+        svg.append(f'<path fill-rule="evenodd" stroke="{edge}" stroke-width="{width}" fill="{colour}" d="{shapes[name]}"><title>{escape(name)} {values[name]:.1f}%</title></path>')
+    return ''.join(svg)+'</svg>'
